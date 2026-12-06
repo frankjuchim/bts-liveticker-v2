@@ -229,6 +229,23 @@ In BTS: Turnier bearbeiten → **Ticker** aktivieren →
 
 Auf `http://<IP>/admin` steht danach „verbunden“. Dort gibt es auch alle Overlay-Links.
 
+### Hallen ohne WebSocket: HTTPS-Bridge
+
+Lässt das Netz einer Halle keine WebSocket-Verbindung nach draußen zu, zuerst `wss://` statt
+`ws://` als Ticker-Adresse in BTS probieren. Hilft das nicht, läuft auf dem BTS-Rechner eine kleine
+**Bridge**: BTS verbindet sich lokal mit ihr (`ws://localhost:8099/update`), die Bridge schickt alles
+per normalem HTTPS-POST an den Ticker (`/api/bts/push`, gzip, Ticker-Passwort im Header). Sie puffert
+bei Ausfällen, holt den Gesamtstand nach und nutzt bei Bedarf den Proxy der Halle (`HTTPS_PROXY`).
+Im BTS-Verzeichnis installieren (richtet einen systemd-Dienst ein):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/frankjuchim/bts-liveticker-v2/main/bts-patch/bridge/install-bridge.sh | bash -s -- https://<ticker-adresse>
+```
+
+Danach in BTS als Ticker-Adresse `ws://localhost:8099/update` eintragen (Passwort wie bisher).
+Das Admin-Panel zeigt den fertigen Befehl unter „Einrichtung in BTS“ und bei „BTS“ den Zusatz
+„über HTTPS-Bridge“. Entfernen: derselbe Befehl mit `--uninstall`.
+
 ### BTS-Erweiterung v4 (optional)
 
 Der Liveticker funktioniert mit jedem unveränderten BTS. Eine kleine Erweiterung lässt BTS

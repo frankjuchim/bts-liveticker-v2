@@ -185,8 +185,8 @@ function advanceDraw() {
 // zum Start schon ein paar Spiele gespielt
 for (let i = 0; i < 9; i++) advanceDraw();
 
-const ws = new WebSocket(url + '?password=' + encodeURIComponent(password));
-const send = (msg) => ws.send(JSON.stringify(msg));
+let ws = null;
+const send = (msg) => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
 const NO_EXT = process.env.NO_EXT === '1';
 const V1 = process.env.EXT === '1';
 const V2 = process.env.EXT === '2';
@@ -222,17 +222,27 @@ const pushall = () => {
   send({ type: 'tset', event });
 };
 
-ws.on('open', () => {
-  console.log('verbunden');
-  courts.forEach((c, i) => { if (i < COURTS - 1) c.match_id = nextMatch()._id; });
-  pushall();
-  setInterval(tick, SPEED);
-});
-ws.on('message', (d) => {
-  const msg = JSON.parse(d);
-  if (msg.type === 'error') console.log('Fehler vom Ticker:', msg.message);
-});
-ws.on('close', () => { console.log('getrennt'); process.exit(1); });
+// Wie BTS: nach einer Trennung nach 1 s neu verbinden und den Gesamtstand schicken
+let started = false;
+function connect() {
+  ws = new WebSocket(url + '?password=' + encodeURIComponent(password));
+  ws.on('open', () => {
+    console.log('verbunden');
+    if (!started) {
+      started = true;
+      courts.forEach((c, i) => { if (i < COURTS - 1) c.match_id = nextMatch()._id; });
+      setInterval(tick, SPEED);
+    }
+    pushall();
+  });
+  ws.on('message', (d) => {
+    const msg = JSON.parse(d);
+    if (msg.type === 'error') console.log('Fehler vom Ticker:', msg.message);
+  });
+  ws.on('close', () => { console.log('getrennt – neu verbinden in 1 s'); setTimeout(connect, 1000); });
+  ws.on('error', () => {});
+}
+connect();
 
 let ticks = 0;
 function tick() {

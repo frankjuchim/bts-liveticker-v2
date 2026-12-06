@@ -25,6 +25,8 @@
   #reset input, .actions input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); }
   #reset button, .actions button { font: inherit; padding: 8px 14px; border: 0; border-radius: 8px; background: var(--club); color: #fff; cursor: pointer; }
   #resetMsg { margin-top: 8px; }
+  .bridge-box { margin: 10px 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+  .bridge-box summary { cursor: pointer; }
   .fields { display: grid; grid-template-columns: max-content 1fr; gap: 10px 14px; align-items: center; }
   .fields label { color: var(--muted); }
   .fields input[type=text], .fields input[type=password] { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); width: 100%; max-width: 420px; }
@@ -136,6 +138,20 @@
       Ticker-Adresse <code class="wsUrl"></code> und Ticker-Passwort
       <code class="secret" id="tickerPw" title="Klicken zum Anzeigen">•••••••• (anzeigen)</code> eintragen
       (änderbar unter <a href="#tpwSection">„Ticker-Passwort für BTS“</a>).</p>
+    <details class="bridge-box" id="bridgeSetup">
+      <summary><b>Kein WebSocket aus der Halle möglich?</b> Verbindung über HTTPS (Bridge)</summary>
+      <p>Manche Hallen-Netze lassen keine WebSocket-Verbindung nach draußen zu (Firewall, Proxy). Zuerst prüfen,
+        ob in BTS <code>wss://</code> (nicht <code>ws://</code>) eingetragen ist – das kommt meist durch. Sonst hilft die
+        <b>HTTPS-Bridge</b>: ein kleines Programm auf dem BTS-Rechner. BTS verbindet sich nur noch lokal mit ihr, und sie schickt
+        alles per normalem HTTPS an diesen Ticker – das geht überall, wo man im Browser surfen kann. BTS selbst bleibt unverändert.</p>
+      <p style="margin-bottom:0">1. Auf dem <b>BTS-Rechner</b> im BTS-Verzeichnis ausführen:</p>
+      <pre class="cmd" id="bridgeCmd"></pre>
+      <p style="margin:0">2. In BTS als Ticker-Adresse eintragen: <code>ws://localhost:8099/update</code> – Passwort wie bisher.</p>
+      <p class="muted" style="font-size:0.88rem;margin-bottom:0">Die Bridge startet danach automatisch mit dem Rechner, puffert bei Ausfällen und
+        schickt nach. Oben bei „BTS“ steht dann „über HTTPS-Bridge“. Braucht die Halle einen Proxy, vor dem Befehl
+        <code>export HTTPS_PROXY=http://proxy:port</code> setzen. Läuft BTS in Docker: am Ende <code>--host 0.0.0.0</code> anhängen
+        und die IP des Rechners statt <code>localhost</code> eintragen. Entfernen: derselbe Befehl mit <code>--uninstall</code>.</p>
+    </details>
     <p style="margin-bottom:0" id="extSetup"><b>2. Optional: BTS-Erweiterung (v4)</b> – der Liveticker funktioniert auch ohne sie.
       Die Erweiterung lässt BTS ein paar zusätzliche Daten an den Ticker schicken:</p>
     <table class="ext-table">
@@ -363,6 +379,7 @@
   var wsUrl = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/update';
   document.getElementById('wsUrl').textContent = wsUrl;
   document.querySelectorAll('.wsUrl').forEach(function (e) { e.textContent = wsUrl; });
+  document.getElementById('bridgeCmd').textContent = 'curl -fsSL https://raw.githubusercontent.com/frankjuchim/bts-liveticker-v2/main/bts-patch/bridge/install-bridge.sh | bash -s -- ' + location.origin;
 
   function fmt(iso) {
     return iso ? new Date(iso).toLocaleString('de-DE') : '–';
@@ -382,7 +399,7 @@
   BL.connect(function (state) {
     var b = state && state.bts;
     var st = document.getElementById('btsState');
-    st.textContent = b && b.connected ? 'verbunden seit ' + fmt(b.connectedSince) : 'nicht verbunden';
+    st.textContent = b && b.connected ? 'verbunden seit ' + fmt(b.connectedSince) + (b.via === 'bridge' ? ' – über HTTPS-Bridge' : '') : 'nicht verbunden';
     st.className = b && b.connected ? 'ok' : 'bad';
     document.getElementById('tName').textContent = (state && state.tournament.name) || '–';
     document.getElementById('lastMsg').textContent = fmt(b && b.lastMessageAt);

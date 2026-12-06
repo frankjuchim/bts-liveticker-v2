@@ -8,6 +8,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 const store = require('./lib/store');
 const branding = require('./lib/branding');
@@ -76,10 +77,38 @@ const clients = new Set();
 // Verbindungsstatus zu BTS (für Anzeige „verbunden / zuletzt aktualisiert“)
 const bts = { connections: 0, connectedSince: null, lastMessageAt: null, lastFullAt: null };
 
+// Empfang über die HTTPS-Bridge (für Hallen, aus denen kein WebSocket nach draußen geht):
+// Die Bridge läuft auf dem BTS-Rechner und schickt die BTS-Meldungen per POST /api/bts/push.
+// Sie meldet sich mindestens alle 20 s; nach 60 s Stille gilt sie als getrennt.
+const BRIDGE_TIMEOUT = 60 * 1000;
+const bridge = { seenAt: 0, since: null, resync: true, version: null };
+function bridgeAlive() { return Date.now() - bridge.seenAt < BRIDGE_TIMEOUT; }
+setInterval(() => {
+  if (bridge.since && !bridgeAlive()) {
+    bridge.since = null;
+    console.log('HTTPS-Bridge: seit 60 s keine Meldung – getrennt');
+    changedFull();
+  }
+}, 5000).unref();
+
+// BTS neu verbinden lassen: BTS schickt danach den Gesamtstand (pushall)
+function btsResync() {
+  let n = 0;
+  for (const ws of wss.clients) {
+    n++;
+    try { ws.close(1012, 'reconnect'); } catch (e) { ws.terminate(); }
+  }
+  bridge.resync = true;   // die Bridge trennt BTS bei ihrer nächsten Meldung
+  return n;
+}
+
 function btsInfo() {
   return {
-    connected: bts.connections > 0,
-    connectedSince: bts.connectedSince,
+    connected: bts.connections > 0 || bridgeAlive(),
+    via: bts.connections > 0 ? 'websocket' : (bridgeAlive() ? 'bridge' : null),
+    bridgeSeenAt: bridge.seenAt ? new Date(bridge.seenAt).toISOString() : null,
+    bridgeVersion: bridge.version,
+    connectedSince: bts.connections > 0 ? bts.connectedSince : bridge.since,
     lastMessageAt: bts.lastMessageAt,
     lastFullAt: bts.lastFullAt,
   };
@@ -527,6 +556,59 @@ function handleBrand(req, res) {
   });
 }
 
+// HTTPS-Bridge: BTS-Meldungen per POST (JSON, optional gzip) – { msgs: [ {type:'tset'|'tupdate_match', …} ] }
+// Passwort im Header X-Ticker-Password. Antwort { ok, resync }: resync = BTS soll neu verbinden
+// (die Bridge trennt dann die lokale Verbindung, BTS meldet sich neu und schickt den Gesamtstand).
+function handleBridgePush(req, res) {
+  if (!passwordOk(String(req.headers['x-ticker-password'] || ''))) {
+    console.warn('HTTPS-Bridge mit falschem Passwort von', (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim());
+    return send(res, 401, JSON.stringify({ error: 'Ticker-Passwort falsch' }));
+  }
+  const chunks = [];
+  let size = 0;
+  let tooBig = false;
+  req.on('data', (c) => {
+    size += c.length;
+    if (size > MAX_MESSAGE * 2) tooBig = true;
+    else chunks.push(c);
+  });
+  req.on('end', () => {
+    if (tooBig) return send(res, 413, JSON.stringify({ error: 'zu groß' }));
+    let raw = Buffer.concat(chunks);
+    let input;
+    try {
+      if (/gzip/i.test(req.headers['content-encoding'] || '')) raw = zlib.gunzipSync(raw, { maxOutputLength: MAX_MESSAGE * 8 });
+      input = JSON.parse(raw.toString('utf8'));
+      if (!input || !Array.isArray(input.msgs)) throw new Error('msgs fehlt');
+    } catch (e) {
+      return send(res, 400, JSON.stringify({ error: 'Ungültige Daten: ' + e.message }));
+    }
+    const first = !bridgeAlive();
+    bridge.seenAt = Date.now();
+    if (typeof input.bridge === 'string') bridge.version = input.bridge.slice(0, 20);
+    if (first) {
+      bridge.since = new Date().toISOString();
+      console.log('HTTPS-Bridge verbunden' + (bridge.version ? ' (' + bridge.version + ')' : ''));
+      changedFull();
+    }
+    const errors = [];
+    for (const msg of input.msgs.slice(0, 500)) {
+      if (!msg || typeof msg.type !== 'string') continue;
+      try {
+        handleBtsMessage(null, msg);
+        if (msg.type === 'tset') bridge.resync = false;
+      } catch (e) {
+        errors.push(msg.type + ': ' + e.message);
+      }
+    }
+    if (errors.length) console.warn('HTTPS-Bridge:', errors.join('; '));
+    // Ohne Gesamtstand seit dem Start bzw. nach „neu verbinden“: BTS soll ihn neu schicken
+    const resync = bridge.resync;
+    bridge.resync = false;
+    send(res, 200, JSON.stringify({ ok: true, resync, errors: errors.length ? errors : undefined }));
+  });
+}
+
 // Ergebnisliste leeren (z. B. vor einem neuen Turniertag)
 function handleReset(req, res) {
   if (!requireAdmin(req, res)) return;
@@ -536,6 +618,8 @@ function handleReset(req, res) {
     store.resetResults(data, input.all === true);
     data.updatedAt = new Date().toISOString();
     changedFull();
+    // Alles bereinigt: BTS neu verbinden lassen, damit es den Gesamtstand sofort neu schickt
+    if (input.all === true) btsResync();
     console.log(input.all === true ? 'Ticker bereinigt (Ergebnisse, Courts, Felder)' : 'Ergebnisliste zurückgesetzt');
     send(res, 200, '{"ok":true}');
   });
@@ -607,13 +691,9 @@ function handleTickerPassword(req, res) {
 function handleBtsReconnect(req, res) {
   if (!requireAdmin(req, res)) return;
   readBody(req, () => {
-    let n = 0;
-    for (const ws of wss.clients) {
-      n++;
-      try { ws.close(1012, 'reconnect'); } catch (e) { ws.terminate(); }
-    }
-    console.log('BTS-Verbindungen aus dem Admin-Panel getrennt:', n);
-    send(res, 200, JSON.stringify({ ok: true, closed: n }));
+    const n = btsResync();
+    console.log('BTS-Verbindungen aus dem Admin-Panel getrennt:', n, bridgeAlive() ? '(+ HTTPS-Bridge)' : '');
+    send(res, 200, JSON.stringify({ ok: true, closed: n + (bridgeAlive() ? 1 : 0) }));
   });
 }
 
@@ -692,6 +772,7 @@ function handleTestMode(req, res) {
 const server = http.createServer((req, res) => {
   const { pathname } = new URL(req.url, 'http://x');
   if (req.method === 'POST' && pathname === '/api/reset') return handleReset(req, res);
+  if (req.method === 'POST' && pathname === '/api/bts/push') return handleBridgePush(req, res);
   if (req.method === 'POST' && pathname === '/api/update') return handleUpdateStart(req, res);
   if (req.method === 'POST' && pathname === '/api/brand') return handleBrand(req, res);
   if (req.method === 'POST' && pathname === '/api/logo') return handleLogo(req, res);
