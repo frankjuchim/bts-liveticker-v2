@@ -477,10 +477,13 @@ test('Alles bereinigen: Courts, Felder, Als Nächstes weg; BTS baut neu auf, alt
   store.resetResults(s, true);
   let v = store.view(s);
   assert.deepStrictEqual([v.courts.length, v.matches.length, v.upcoming, v.drawsVersion], [0, 0, null, null]);
+  assert.strictEqual(v.tournament.name || '', '');
+  assert.strictEqual(v.btsExtVersion, null);
   store.applyTset(s, ev, '2026-11-14T10:01:00.000Z');
   v = store.view(s);
   assert.deepStrictEqual(v.matches.map((m) => m.id), ['m1']);   // m2 bleibt ausgeblendet
   assert.strictEqual(v.courts.length, 1);
   assert.strictEqual(v.upcoming.length, 1);
   assert.ok(v.drawsVersion);
+  assert.strictEqual(v.tournament.name, 'T');
 });
