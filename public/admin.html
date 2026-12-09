@@ -68,7 +68,13 @@
   .upd-log { max-height: 16em; overflow: auto; user-select: text; word-break: normal; }
   #updChanges ul { margin: 8px 0 0; padding-left: 1.2em; font-size: 0.9rem; }
   #updChanges li span { color: var(--muted); font-size: 0.85em; }
-  pre.cmd { background: var(--bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 0.85rem; margin: 8px 0; user-select: all; }
+  pre.cmd { background: var(--bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 0.85rem; margin: 8px 0; }
+  .copy-btn { float: right; margin: -3px -5px 4px 10px; font: inherit; font-size: 0.78rem; padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--text); cursor: pointer; user-select: none; }
+  .cmd-table { width: 100%; border-collapse: collapse; }
+  .cmd-table th { text-align: left; vertical-align: top; width: 28%; padding: 10px 12px 10px 0; font-size: 0.92rem; }
+  .cmd-table td { padding: 10px 0; font-size: 0.9rem; }
+  .cmd-table tr + tr th, .cmd-table tr + tr td { border-top: 1px solid var(--line); }
+  @media (max-width: 640px) { .cmd-table th, .cmd-table td { display: block; width: auto; padding-bottom: 0; } .cmd-table tr + tr td { border-top: 0; } }
   .logo-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   .logo-box { width: 72px; height: 72px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
   .logo-box img { max-width: 60px; max-height: 60px; object-fit: contain; }
@@ -182,7 +188,28 @@
     <pre class="cmd">curl -fsSL https://raw.githubusercontent.com/frankjuchim/bts-liveticker-v2/main/bts-patch/update-bts.sh | bash</pre>
     <p class="muted" style="margin:0;font-size:0.88rem">Auf einen anderen Branch wechseln, z. B. BTSv2:
       <code>… | bash -s -- --repo https://github.com/tlehr/bts.git --branch feat/BTSv2</code></p>
-    <p style="margin-bottom:0"><a href="https://github.com/frankjuchim/bts-liveticker-v2/blob/main/docs/BTS-UPGRADE.md" target="_blank" rel="noopener">Ausführliche Anleitung</a></p>
+    <p style="margin-bottom:0"><a href="#btsCommands">Alle Befehle für den BTS-Rechner</a> ·
+      <a href="https://github.com/frankjuchim/bts-liveticker-v2/blob/main/docs/BTS-UPGRADE.md" target="_blank" rel="noopener">Ausführliche Anleitung</a></p>
+  </section>
+
+  <h2 id="btsCommands">Befehle für den BTS-Rechner</h2>
+  <section class="panel">
+    <p class="muted" style="margin-top:0">Alle Befehle auf dem <b>Rechner, auf dem BTS läuft</b>, im <b>BTS-Verzeichnis</b> ausführen
+      (nicht hier im Liveticker). Die Befehle sind voneinander unabhängig.</p>
+    <table class="cmd-table">
+      <tr><th>BTS aktualisieren</th><td>Neuester BTS-Stand von GitHub, Sicherung von <code>data/</code>, Erweiterung wieder einspielen,
+        BTS neu starten (nur wenn sich etwas geändert hat). Die Bridge läuft dabei einfach weiter.
+        <pre class="cmd" data-cmd="update"></pre></td></tr>
+      <tr><th>Auf BTSv2 wechseln (einmalig)</th><td>Danach reicht für Updates wieder der Befehl darüber.
+        <pre class="cmd" data-cmd="btsv2"></pre></td></tr>
+      <tr><th>Nur die Erweiterung einspielen / aktualisieren</th><td>Ohne BTS zu aktualisieren; danach BTS neu starten.
+        <pre class="cmd" data-cmd="apply"></pre></td></tr>
+      <tr><th>HTTPS-Bridge installieren / aktualisieren</th><td>Nur für Hallen ohne WebSocket nach draußen
+        (<a href="#bridgeSetup">Erklärung</a>). Danach in BTS als Ticker-Adresse <code>ws://localhost:8099/update</code> eintragen.
+        <pre class="cmd" data-cmd="bridge"></pre></td></tr>
+      <tr><th>HTTPS-Bridge entfernen</th><td>Danach in BTS wieder <code class="wsUrl"></code> eintragen.
+        <pre class="cmd" data-cmd="bridgeOff"></pre></td></tr>
+    </table>
   </section>
 
   <h2 id="tpwSection">Ticker-Passwort für BTS</h2>
@@ -379,7 +406,34 @@
   var wsUrl = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/update';
   document.getElementById('wsUrl').textContent = wsUrl;
   document.querySelectorAll('.wsUrl').forEach(function (e) { e.textContent = wsUrl; });
-  document.getElementById('bridgeCmd').textContent = 'curl -fsSL https://raw.githubusercontent.com/frankjuchim/bts-liveticker-v2/main/bts-patch/bridge/install-bridge.sh | bash -s -- ' + location.origin;
+  // Befehle für den BTS-Rechner (mit der Adresse dieses Tickers) + Kopieren-Knopf
+  var RAW = 'curl -fsSL https://raw.githubusercontent.com/frankjuchim/bts-liveticker-v2/main/bts-patch/';
+  var CMDS = {
+    update: RAW + 'update-bts.sh | bash',
+    btsv2: RAW + 'update-bts.sh | bash -s -- --repo https://github.com/tlehr/bts.git --branch feat/BTSv2',
+    apply: RAW + 'apply.sh | bash',
+    bridge: RAW + 'bridge/install-bridge.sh | bash -s -- ' + location.origin,
+    bridgeOff: RAW + 'bridge/install-bridge.sh | bash -s -- --uninstall',
+  };
+  document.getElementById('bridgeCmd').textContent = CMDS.bridge;
+  document.querySelectorAll('pre.cmd').forEach(function (pre) {
+    if (pre.dataset.cmd) pre.textContent = CMDS[pre.dataset.cmd];
+    var cmdText = pre.textContent;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'copy-btn';
+    b.textContent = 'Kopieren';
+    b.addEventListener('click', function () {
+      var ok = function () { b.textContent = 'Kopiert ✓'; setTimeout(function () { b.textContent = 'Kopieren'; }, 1500); };
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(cmdText).then(ok, function () {});
+      else {
+        var r = document.createRange(); r.selectNodeContents(pre.lastChild);
+        var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+        try { document.execCommand('copy'); ok(); } catch (e) { /* markiert – selbst kopieren */ }
+      }
+    });
+    pre.insertBefore(b, pre.firstChild);
+  });
 
   function fmt(iso) {
     return iso ? new Date(iso).toLocaleString('de-DE') : '–';
