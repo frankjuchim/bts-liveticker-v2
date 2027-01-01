@@ -61,13 +61,20 @@ main() {
   OWNER_HOME=$(getent passwd "$OWNER" | cut -d: -f6)
   [ "$(id -u)" = 0 ] || [ "$(id -un)" = "$OWNER" ] || die "Bitte als root oder als Benutzer „$OWNER“ ausführen."
 
+  # Liegt BTS z. B. unter /root, kommt der Besitzer selbst nicht an seine Dateien – dann als root
+  if [ "$(id -u)" = 0 ] && [ "$OWNER" != root ] &&
+     ! runuser -u "$OWNER" -- test -w "$DIR/.git" 2>/dev/null; then
+    OWNER=root; OWNER_HOME="${HOME:-/root}"
+  fi
+
   # node aus dem systemd-Dienst verwenden (liegt bei nvm-Installationen nicht im PATH)
   local NODE
   NODE=$(systemctl cat bts.service 2>/dev/null | sed -n 's/^ExecStart=\([^ ]*\/node\) .*/\1/p' | tail -1 || true)
   [ -n "$NODE" ] && [ -x "$NODE" ] && PATH="$(dirname "$NODE"):$PATH"
   export PATH
   as sh -c 'command -v node >/dev/null' || die "node nicht gefunden."
-  as git rev-parse --git-dir >/dev/null 2>&1 || die "$DIR ist kein git-Repository."
+  local GITERR
+  GITERR=$(as git rev-parse --git-dir 2>&1 >/dev/null) || die "git funktioniert in $DIR nicht: $GITERR"
 
   # 1. Wo stehen wir?
   local BRANCH UP BEHIND
