@@ -285,6 +285,10 @@ bei BTS-Updates passiert): **[docs/BTS-UPGRADE.md](docs/BTS-UPGRADE.md)**.
 ```sh
 curl -fsSL https://raw.githubusercontent.com/frankjuchim/bts-liveticker-v2/main/bts-patch/update-bts.sh | bash
 ```
+
+**BTS schiebt in BTP Spiele von selbst weiter?** Abschalten:
+[docs/BTS-UPGRADE.md](docs/BTS-UPGRADE.md#automatisches-weiterschieben-in-btp-abschalten).
+
 `/admin` zeigt unter „BTS-Erweiterung“, ob sie aktiv ist („v2“ oder „ältere Version“ – dann
 den Befehl erneut ausführen, er aktualisiert).
 

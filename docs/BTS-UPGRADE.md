@@ -172,6 +172,25 @@ Was das Skript macht:
 
 Schalter: `--no-backup`, `--no-extension`, `--no-restart`.
 
+## Automatisches Weiterschieben in BTP abschalten
+
+BTS (BTSv2 und `main`) trägt von sich aus einen Sieger in BTP ein, wenn es ein Spiel ohne
+Spieler für „Freilos gegen Freilos“ hält. BTP schiebt dann den Gegner eine Runde weiter – auch
+wenn die leeren Plätze nur noch auf Gruppen- oder Quali-Sieger warten. Abschalten, als root in
+der Konsole der BTS-VM (das BTS-Verzeichnis wird selbst gefunden):
+
+```sh
+# nur ansehen: Branch, Stand, verfügbare Updates, Funktion aktiv?
+curl -fsSL https://raw.githubusercontent.com/frankjuchim/bts-liveticker-v2/main/bts-patch/auto-weiter-aus.sh | bash -s -- --status
+# BTS auf dem bisherigen Branch aktualisieren, Funktion abschalten, neu starten
+curl -fsSL https://raw.githubusercontent.com/frankjuchim/bts-liveticker-v2/main/bts-patch/auto-weiter-aus.sh | bash
+```
+
+Schalter: `--no-update` (nur abschalten), `--undo` (wieder einschalten), `--dir PFAD`, `--no-restart`.
+`update-bts.sh` spielt die Abschaltung bei späteren Updates wieder ein. Echte
+„Freilos gegen Freilos“-Spiele müssen danach von Hand in BTP entschieden werden; schon falsch
+eingetragene Sieger löscht man in BTP selbst.
+
 ## Was passiert bei BTS-Updates (von Hand)?
 
 Die Installation bleibt mit dem Original-Repo verbunden (`origin`). `git pull` – auch über

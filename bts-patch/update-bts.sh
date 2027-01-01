@@ -17,6 +17,9 @@ set -euo pipefail
 
 APPLY_URL="${APPLY_URL:-https://raw.githubusercontent.com/frankjuchim/bts-liveticker-v2/main/bts-patch/apply.sh}"
 PATCH_SUBJECT="Ticker-Erweiterung für bts-liveticker"
+# Abschaltung des automatischen Weiterschiebens: wird, falls vorhanden, neu eingespielt
+NOFWD_URL="${NOFWD_URL:-https://raw.githubusercontent.com/frankjuchim/bts-liveticker-v2/main/bts-patch/auto-weiter-aus.sh}"
+NOFWD_SUBJECT="Automatisches Weiterschieben in BTP"
 REPO=""; BRANCH=""; BACKUP=1; EXTENSION=1; RESTART=1
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -43,6 +46,7 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
 fi
 
 OLD=$(git rev-parse HEAD)
+NOFWD=""; grep -qs "auto-weiter-aus" bts/btp_sync.js && NOFWD=1
 OLD_BRANCH=$(git rev-parse --abbrev-ref HEAD)
 say "BTS jetzt: Branch $OLD_BRANCH, Stand $(git log -1 --format='%h %cd' --date=short)"
 
@@ -96,7 +100,7 @@ fi
 #    (sie werden unten neu eingespielt); andere lokale Commits per Rebase behalten.
 KEEP=""
 for c in $(git log --reverse --format=%H '@{upstream}..HEAD'); do
-  git log -1 --format=%s "$c" | grep -q "^$PATCH_SUBJECT" || KEEP="$KEEP $c"
+  git log -1 --format=%s "$c" | grep -qE "^($PATCH_SUBJECT|$NOFWD_SUBJECT)" || KEEP="$KEEP $c"
 done
 git reset -q --hard '@{upstream}'
 if [ -n "$KEEP" ]; then
@@ -111,7 +115,7 @@ if [ -n "$KEEP" ]; then
     fi
   done
 fi
-CHANGES=$(git log --oneline --no-decorate "$OLD..HEAD" 2>/dev/null | grep -v "$PATCH_SUBJECT" | head -15 || true)
+CHANGES=$(git log --oneline --no-decorate "$OLD..HEAD" 2>/dev/null | grep -vE "$PATCH_SUBJECT|$NOFWD_SUBJECT" | head -15 || true)
 if [ -n "$CHANGES" ]; then
   say "Neu in BTS:"
   echo "$CHANGES" | sed 's/^/     /'
@@ -144,6 +148,13 @@ if [ -n "$EXTENSION" ]; then
   if ! curl -fsSL "$APPLY_URL" | NO_RESTART=1 bash; then
     echo "Hinweis: Die Erweiterung ließ sich nicht einspielen – BTS läuft ohne sie (der Ticker funktioniert trotzdem)." >&2
     git checkout -q -- bts/ticker_conn.js 2>/dev/null || true
+  fi
+fi
+
+if [ -n "$NOFWD" ]; then
+  if ! curl -fsSL "$NOFWD_URL" | bash -s -- --dir "$PWD" --no-update --no-restart; then
+    git checkout -q -- bts/btp_sync.js bts/btp_conn.js 2>/dev/null || true
+    echo "ACHTUNG: Das automatische Weiterschieben in BTP ließ sich nicht wieder abschalten und ist AKTIV." >&2
   fi
 fi
 
